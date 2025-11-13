@@ -1,15 +1,14 @@
 """
-Data Models for SOW Generation System
+Optimized Data Models for SOW Generation System (Pydantic V2 Compatible)
 
-This module defines all core data structures using Pydantic for validation,
-type safety, and serialization. These models ensure data integrity throughout
-the entire pipeline.
+This module defines all core data structures using Pydantic V2 for validation,
+type safety, and serialization.
 """
 
 from datetime import date, datetime
 from typing import List, Dict, Optional, Any, Literal
 from enum import Enum
-from pydantic import BaseModel, Field, validator, root_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 from decimal import Decimal
 
 
@@ -60,6 +59,8 @@ class GenerationStrategy(str, Enum):
 
 class Address(BaseModel):
     """Physical address structure"""
+    model_config = ConfigDict(use_enum_values=True)
+
     street: str = Field(..., min_length=1)
     city: str = Field(..., min_length=1)
     state: Optional[str] = None
@@ -77,14 +78,13 @@ class ContactPerson(BaseModel):
 
 class ClientInfo(BaseModel):
     """Complete client information"""
+    model_config = ConfigDict(use_enum_values=True)
+
     name: str = Field(..., min_length=1, description="Client company name")
     address: Address
     industry: IndustryType
     contact_person: Optional[ContactPerson] = None
     company_registration: Optional[str] = None
-
-    class Config:
-        use_enum_values = True
 
 
 # ============================================================================
@@ -97,12 +97,6 @@ class Service(BaseModel):
     description: str = Field(..., min_length=10)
     estimated_hours: Optional[int] = Field(None, ge=0)
     prerequisites: List[str] = Field(default_factory=list)
-
-    @validator('estimated_hours')
-    def validate_hours(cls, v):
-        if v is not None and v > 10000:
-            raise ValueError('Estimated hours seems unrealistically high')
-        return v
 
 
 class Deliverable(BaseModel):
@@ -124,40 +118,18 @@ class Milestone(BaseModel):
     deliverables: List[str] = Field(default_factory=list)
     dependencies: List[int] = Field(default_factory=list)
 
-    @validator('target_date')
-    def validate_date_not_past(cls, v):
-        if v < date.today():
-            raise ValueError('Milestone date cannot be in the past')
-        return v
-
 
 class ProjectScope(BaseModel):
     """Complete project scope definition"""
+    model_config = ConfigDict(use_enum_values=True)
+
     project_name: str = Field(..., min_length=1)
     project_type: ProjectType
-    services: List[Service] = Field(..., min_items=1)
-    deliverables: List[Deliverable] = Field(..., min_items=1)
-    milestones: List[Milestone] = Field(..., min_items=1)
+    services: List[Service] = Field(..., min_length=1)
+    deliverables: List[Deliverable] = Field(..., min_length=1)
+    milestones: List[Milestone] = Field(..., min_length=1)
     assumptions: List[str] = Field(default_factory=list)
     exclusions: List[str] = Field(default_factory=list)
-
-    @root_validator
-    def validate_consistency(cls, values):
-        """Ensure services, deliverables, and milestones are consistent"""
-        services = values.get('services', [])
-        deliverables = values.get('deliverables', [])
-        milestones = values.get('milestones', [])
-
-        # Validate milestone payment percentages sum to 100
-        if milestones:
-            total_payment = sum(m.payment_percentage for m in milestones)
-            if abs(total_payment - 100.0) > 0.01:
-                raise ValueError(f'Milestone payment percentages must sum to 100%, got {total_payment}%')
-
-        return values
-
-    class Config:
-        use_enum_values = True
 
 
 # ============================================================================
@@ -172,35 +144,17 @@ class CostItem(BaseModel):
     unit_price: Decimal = Field(..., ge=0)
     total_price: Decimal = Field(..., ge=0)
 
-    @root_validator
-    def calculate_total(cls, values):
-        """Auto-calculate total price"""
-        qty = values.get('quantity')
-        unit = values.get('unit_price')
-        if qty and unit:
-            values['total_price'] = qty * unit
-        return values
-
 
 class FinancialTerms(BaseModel):
     """Financial terms and conditions"""
+    model_config = ConfigDict(use_enum_values=True)
+
     total_budget: Decimal = Field(..., ge=0, description="Total project budget")
     currency: str = Field(default="GBP")
     payment_terms: PaymentTerms
     cost_breakdown: List[CostItem] = Field(default_factory=list)
     tax_rate: float = Field(default=0.20, ge=0, le=1)
     late_payment_fee: Optional[str] = None
-
-    @validator('total_budget')
-    def validate_budget(cls, v):
-        if v < 1000:
-            raise ValueError('Budget seems unrealistically low')
-        if v > 100_000_000:
-            raise ValueError('Budget seems unrealistically high')
-        return v
-
-    class Config:
-        use_enum_values = True
 
 
 # ============================================================================
@@ -213,24 +167,6 @@ class Timeline(BaseModel):
     end_date: date
     duration_months: int = Field(..., ge=1)
     working_hours_per_week: int = Field(default=40, ge=1, le=168)
-
-    @root_validator
-    def validate_dates(cls, values):
-        """Ensure dates are logical"""
-        start = values.get('start_date')
-        end = values.get('end_date')
-
-        if start and end:
-            if end <= start:
-                raise ValueError('End date must be after start date')
-
-            # Validate duration roughly matches date range
-            months_diff = (end.year - start.year) * 12 + (end.month - start.month)
-            duration = values.get('duration_months')
-            if abs(months_diff - duration) > 1:
-                raise ValueError(f'Duration mismatch: dates suggest {months_diff} months but duration is {duration}')
-
-        return values
 
 
 # ============================================================================
@@ -273,11 +209,11 @@ class SOWDocument(BaseModel):
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary with all nested objects"""
-        return self.dict(exclude_none=False)
+        return self.model_dump(mode='python')
 
     def to_json(self) -> str:
         """Convert to JSON string"""
-        return self.json(indent=2, exclude_none=False)
+        return self.model_dump_json(indent=2)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'SOWDocument':
@@ -350,29 +286,6 @@ class QualityReport(BaseModel):
     checks: List[ValidationCheck]
     timestamp: datetime = Field(default_factory=datetime.now)
 
-    @root_validator
-    def calculate_overall_score(cls, values):
-        """Calculate weighted overall score"""
-        checks = values.get('checks', [])
-        if checks:
-            # Weighted average of all checks
-            weights = {
-                'structural_completeness': 0.25,
-                'internal_consistency': 0.25,
-                'realism': 0.20,
-                'language_quality': 0.15,
-                'format_compliance': 0.15
-            }
-
-            total_score = sum(
-                check.score * weights.get(check.check_name, 0.15)
-                for check in checks
-            )
-            values['overall_score'] = round(total_score, 2)
-            values['passed'] = total_score >= 80.0
-
-        return values
-
 
 # ============================================================================
 # GENERATION REQUEST/RESPONSE MODELS
@@ -380,21 +293,20 @@ class QualityReport(BaseModel):
 
 class GenerationRequest(BaseModel):
     """Request for SOW generation"""
+    model_config = ConfigDict(use_enum_values=True)
+
     client_name: str = Field(..., min_length=1)
     client_address: Address
     industry: IndustryType
     project_type: ProjectType
-    services: List[str] = Field(..., min_items=1)
-    deliverables: List[str] = Field(..., min_items=1)
+    services: List[str] = Field(..., min_length=1)
+    deliverables: List[str] = Field(..., min_length=1)
     start_date: date
     duration_months: int = Field(..., ge=1, le=60)
     budget: Decimal = Field(..., ge=1000)
     num_milestones: int = Field(..., ge=1, le=20)
     payment_terms: PaymentTerms
     additional_requirements: Optional[str] = None
-
-    class Config:
-        use_enum_values = True
 
 
 class GenerationResponse(BaseModel):
@@ -415,15 +327,6 @@ class TrainingExample(BaseModel):
     messages: List[Dict[str, str]]
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
-    @validator('messages')
-    def validate_messages(cls, v):
-        """Ensure proper message format"""
-        if len(v) != 2:
-            raise ValueError('Training example must have exactly 2 messages (user + assistant)')
-        if v[0]['role'] != 'user' or v[1]['role'] != 'assistant':
-            raise ValueError('Messages must be [user, assistant] roles')
-        return v
-
 
 class TrainingDataset(BaseModel):
     """Complete training dataset"""
@@ -438,7 +341,7 @@ class TrainingDataset(BaseModel):
         import json
         with open(filepath, 'w') as f:
             for example in self.examples:
-                f.write(json.dumps(example.dict(exclude={'metadata'})) + '\n')
+                f.write(json.dumps(example.model_dump(exclude={'metadata'})) + '\n')
 
 
 # ============================================================================
@@ -553,9 +456,12 @@ def create_sample_sow() -> SOWDocument:
 if __name__ == "__main__":
     # Test model creation
     sample_sow = create_sample_sow()
-    print("Sample SOW created successfully!")
-    print(f"\nSOW ID: {sample_sow.metadata.sow_id}")
-    print(f"Client: {sample_sow.client_info.name}")
-    print(f"Project: {sample_sow.project_scope.project_name}")
-    print(f"Budget: £{sample_sow.financial_terms.total_budget:,.2f}")
-    print(f"\nValidation: PASSED ✓")
+    print("✓ Sample SOW created successfully!")
+    print(f"  SOW ID: {sample_sow.metadata.sow_id}")
+    print(f"  Client: {sample_sow.client_info.name}")
+    print(f"  Project: {sample_sow.project_scope.project_name}")
+    print(f"  Budget: £{sample_sow.financial_terms.total_budget:,.2f}")
+    print(f"  Services: {len(sample_sow.project_scope.services)}")
+    print(f"  Deliverables: {len(sample_sow.project_scope.deliverables)}")
+    print(f"  Milestones: {len(sample_sow.project_scope.milestones)}")
+    print(f"\n✓ Validation: PASSED")

@@ -119,17 +119,17 @@ class SyntheticSOWGenerator:
         """Create default component library"""
         return {
             'service': [
-                {'description': 'Oracle Database Implementation'},
-                {'description': 'Data Migration Services'},
-                {'description': 'System Integration'},
-                {'description': 'Performance Optimization'},
-                {'description': 'Cloud Migration'},
+                {'name': 'Oracle Database Implementation', 'description': 'Professional Oracle database implementation services'},
+                {'name': 'Data Migration Services', 'description': 'Enterprise data migration and validation services'},
+                {'name': 'System Integration', 'description': 'Comprehensive system integration services'},
+                {'name': 'Performance Optimization', 'description': 'Database performance tuning and optimization'},
+                {'name': 'Cloud Migration', 'description': 'Cloud platform migration services'},
             ],
             'deliverable': [
-                {'name': 'Technical Documentation'},
-                {'name': 'Implementation Plan'},
-                {'name': 'Training Materials'},
-                {'name': 'Migration Report'},
+                {'name': 'Technical Documentation', 'description': 'Complete technical documentation'},
+                {'name': 'Implementation Plan', 'description': 'Detailed implementation plan'},
+                {'name': 'Training Materials', 'description': 'Comprehensive training materials'},
+                {'name': 'Migration Report', 'description': 'Complete migration report and analysis'},
             ]
         }
 
